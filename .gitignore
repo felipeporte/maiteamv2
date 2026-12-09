@@ -20,5 +20,7 @@ node_modules/
 # Production data and uploaded files
 gala/data/
 gala/receipts/
+gala/archivo/*/data/
+gala/archivo/*/receipts/
 interno/uploads/deportistas/*
 !interno/uploads/deportistas/.gitkeep

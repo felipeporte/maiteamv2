@@ -54,9 +54,15 @@ function clases_disponibles_para_pago(?int $apoderadoId, ?int $coachId, array $i
     $includeIds = array_values(array_filter(array_map('intval', $includeIds)));
 
     if (!empty($includeIds)) {
-        $placeholders = implode(', ', array_fill(0, count($includeIds), '?'));
+        $includePlaceholders = [];
+        foreach ($includeIds as $index => $classId) {
+            $placeholder = 'include_class_' . $index;
+            $includePlaceholders[] = ':' . $placeholder;
+            $params[$placeholder] = $classId;
+        }
+
+        $placeholders = implode(', ', $includePlaceholders);
         $conditions[] = '(pc.clase_id IS NULL OR c.id IN (' . $placeholders . '))';
-        $params = array_merge($params, $includeIds);
     } else {
         $conditions[] = 'pc.clase_id IS NULL';
     }
@@ -75,14 +81,8 @@ function clases_disponibles_para_pago(?int $apoderadoId, ?int $coachId, array $i
 
     $stmt = db()->prepare($sql);
 
-    $index = 1;
     foreach ($params as $key => $value) {
-        if (is_int($key)) {
-            $stmt->bindValue($index, $value, PDO::PARAM_INT);
-            $index++;
-        } else {
-            $stmt->bindValue(':' . $key, $value, PDO::PARAM_INT);
-        }
+        $stmt->bindValue(':' . $key, $value, PDO::PARAM_INT);
     }
 
     $stmt->execute();

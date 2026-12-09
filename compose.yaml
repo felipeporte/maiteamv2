@@ -28,5 +28,11 @@ services:
       timeout: 5s
       retries: 20
 
+  # Correo de desarrollo: atrapa los correos (SMTP mailpit:1025) y los muestra en http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"
+
 volumes:
   db_data:

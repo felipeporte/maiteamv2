@@ -1,462 +1,248 @@
 <?php
+
 declare(strict_types=1);
+
+require __DIR__ . '/src/gala.php';
+
+$error = null;
+$form = ['nombre' => '', 'email' => '', 'telefono' => '', 'cantidad' => 1];
+
+try {
+    gala_expirar_pendientes();
+    $evento = gala_evento();
+} catch (Throwable $e) {
+    error_log('Gala home: ' . $e->getMessage());
+    $evento = null;
+}
+
+if ($evento && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'comprar') {
+    $form = [
+        'nombre' => trim((string) ($_POST['nombre'] ?? '')),
+        'email' => trim((string) ($_POST['email'] ?? '')),
+        'telefono' => trim((string) ($_POST['telefono'] ?? '')),
+        'cantidad' => (int) ($_POST['cantidad'] ?? 1),
+    ];
+    try {
+        $orden = gala_crear_orden($form['nombre'], $form['email'], $form['telefono'], $form['cantidad']);
+        $checkout = gala_mp_preferencia($orden);
+        header('Location: ' . $checkout, true, 303);
+        exit;
+    } catch (InvalidArgumentException $e) {
+        $error = $e->getMessage();
+    } catch (Throwable $e) {
+        error_log('Gala compra: ' . $e->getMessage());
+        $error = 'No pudimos iniciar el pago. Intenta nuevamente en unos minutos.';
+    }
+}
+
+$ventaActiva = $evento && gala_venta_activa($evento);
+$disponibles = $evento ? gala_disponibles($evento) : 0;
+$precio = $evento ? (int) $evento['precio'] : 0;
+$maxCompra = $evento ? max(1, min((int) $evento['max_por_compra'], $disponibles)) : 1;
+$fechaIso = $evento && $evento['fecha_hora'] ? date('c', strtotime($evento['fecha_hora'])) : '';
+$nombreEvento = $evento['nombre'] ?? 'Alicia en el País de las Maravillas';
 ?><!doctype html>
 <html lang="es">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gestion de Gala</title>
+  <title>Gala <?= e($nombreEvento) ?> · Club MaiTeam</title>
+  <meta name="description" content="Gala de fin de año del Club MaiTeam: <?= e($nombreEvento) ?>. Compra tus entradas online.">
+  <meta property="og:title" content="Gala <?= e($nombreEvento) ?> · Club MaiTeam">
+  <meta property="og:description" content="<?= e(gala_fecha_larga($evento['fecha_hora'] ?? null)) ?><?= !empty($evento['lugar']) ? ' · ' . e($evento['lugar']) : '' ?>">
+  <meta name="theme-color" content="#151a3a">
+  <link rel="icon" href="/interno/assets/img/Logo%20principal.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Yeseva+One&family=Manrope:wght@300;400;600;700&display=swap" rel="stylesheet">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-  <style>
-    :root {
-      --encanto-green: #1f7a5a;
-      --encanto-teal: #1f8e9e;
-      --encanto-sun: #f6b443;
-      --encanto-rose: #d85a7f;
-      --encanto-cream: #fff7ea;
-      --encanto-ink: #2b1f2a;
-      --encanto-shadow: rgba(31, 122, 90, 0.15);
-      --movie-bg-image: url("http://wallpaper.forfun.com/fetch/cf/cf61eba0bf668a30be2b7c93a80b5cf6.jpeg");
-    }
-    body {
-      font-family: "Manrope", sans-serif;
-      color: var(--encanto-ink);
-      background:
-        linear-gradient(180deg, rgba(255, 250, 240, 0.92) 0%, rgba(247, 239, 225, 0.05) 100%),
-        radial-gradient(circle at 10% 10%, rgba(246, 180, 67, 0.25), transparent 45%),
-        radial-gradient(circle at 85% 0%, rgba(216, 90, 127, 0.25), transparent 40%),
-        radial-gradient(circle at 70% 90%, rgba(31, 142, 158, 0.22), transparent 45%),
-        var(--movie-bg-image);
-      background-size: cover, auto, auto, auto, cover;
-      background-position: center, center, center, center, center;
-      background-repeat: no-repeat;
-      background-attachment: fixed;
-    }
-    h1, h2, h3 {
-      font-family: "Yeseva One", serif;
-      letter-spacing: 0.5px;
-    }
-    header {
-      background: linear-gradient(90deg, rgba(31, 122, 90, 0.08), rgba(246, 180, 67, 0.12));
-      border-bottom: 2px solid rgba(31, 122, 90, 0.12);
-    }
-    .nav-pills .nav-link {
-      border: 1px solid rgba(31, 122, 90, 0.18);
-      color: var(--encanto-green);
-    }
-    .nav-pills .nav-link.active {
-      background: linear-gradient(120deg, var(--encanto-green), var(--encanto-teal));
-      border-color: transparent;
-    }
-    .card {
-      border: 1px solid rgba(31, 122, 90, 0.18);
-      box-shadow: 0 10px 24px var(--encanto-shadow);
-    }
-    .btn-primary {
-      background: linear-gradient(120deg, var(--encanto-rose), var(--encanto-sun));
-      border: none;
-    }
-    .btn-primary:hover {
-      opacity: 0.92;
-    }
-    .btn-dark {
-      background: linear-gradient(120deg, var(--encanto-green), var(--encanto-teal));
-      border: none;
-    }
-    .bg-body-tertiary {
-      background: rgba(246, 180, 67, 0.12) !important;
-      border: 1px dashed rgba(216, 90, 127, 0.4);
-    }
-    .table thead th {
-      color: rgba(43, 31, 42, 0.7);
-    }
-    .form-control:focus,
-    .form-select:focus {
-      border-color: var(--encanto-teal);
-      box-shadow: 0 0 0 0.2rem rgba(31, 142, 158, 0.2);
-    }
-    .tab-panel {
-      display: none;
-    }
-    .tab-panel.active { display: block; }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/gala.css?v=1">
 </head>
 <body>
-  <header class="py-4">
-    <div class="container text-center">
-      <h1 class="text-uppercase fw-bold mb-1">Gestion de Gala</h1>
-      <p class="text-muted mb-3">Control de gastos y pagos de apoderados</p>
-      <ul class="nav nav-pills justify-content-center gap-2">
-        <li class="nav-item">
-          <button class="nav-link active" data-tab="expenses" type="button">Gastos</button>
-        </li>
-        <li class="nav-item">
-          <button class="nav-link" data-tab="payments" type="button">Pagos apoderados</button>
-        </li>
-        <li class="nav-item">
-          <button class="nav-link" data-tab="summary" type="button">Resumen</button>
-        </li>
-      </ul>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="s-heart" viewBox="0 0 32 32"><path d="M16 29S3 20.6 3 11.6C3 7 6.4 4 10.2 4c2.6 0 4.6 1.4 5.8 3.4C17.2 5.4 19.2 4 21.8 4 25.6 4 29 7 29 11.6 29 20.6 16 29 16 29z"/></symbol>
+      <symbol id="s-spade" viewBox="0 0 32 32"><path d="M16 2S4 11.4 4 18.2c0 3.8 2.9 6.4 6.2 6.4 1.9 0 3.5-.8 4.6-2.1-.4 2.9-1.6 5.2-3.6 6.5h9.6c-2-1.3-3.2-3.6-3.6-6.5 1.1 1.3 2.7 2.1 4.6 2.1 3.3 0 6.2-2.6 6.2-6.4C28 11.4 16 2 16 2z"/></symbol>
+      <symbol id="s-club" viewBox="0 0 32 32"><circle cx="16" cy="9" r="6"/><circle cx="9" cy="18" r="6"/><circle cx="23" cy="18" r="6"/><path d="M14.6 17h2.8c.3 5 1.6 8.6 4.6 11H10c3-2.4 4.3-6 4.6-11z"/></symbol>
+      <symbol id="s-diamond" viewBox="0 0 32 32"><path d="M16 2l11 14-11 14L5 16z"/></symbol>
+      <symbol id="s-watch" viewBox="0 0 64 64"><circle cx="32" cy="36" r="22" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="32" cy="36" r="17" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="1.5 6.4"/><path d="M32 36V23M32 36l9 5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/><circle cx="32" cy="36" r="2.4"/><path d="M27 14h10M32 14V9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="6" r="3" fill="none" stroke="currentColor" stroke-width="2.4"/></symbol>
+      <symbol id="s-cup" viewBox="0 0 64 64"><path d="M10 24h36v8c0 11-8 19-18 19S10 43 10 32z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M46 28h4a7 7 0 010 14h-6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M6 56h44" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M22 17c-2-3 2-5 0-8M30 17c-2-3 2-5 0-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+      <symbol id="s-key" viewBox="0 0 64 64"><circle cx="16" cy="32" r="10" fill="none" stroke="currentColor" stroke-width="3.2"/><circle cx="16" cy="32" r="3.5"/><path d="M26 32h32M48 32v9M56 32v6" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" fill="none"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="hero">
+    <div class="hero-sky" aria-hidden="true">
+      <svg class="float f1"><use href="#s-heart"/></svg>
+      <svg class="float f2"><use href="#s-spade"/></svg>
+      <svg class="float f3"><use href="#s-diamond"/></svg>
+      <svg class="float f4"><use href="#s-club"/></svg>
+      <svg class="float f5"><use href="#s-watch"/></svg>
+      <svg class="float f6"><use href="#s-cup"/></svg>
+      <svg class="float f7"><use href="#s-key"/></svg>
+      <svg class="float f8"><use href="#s-heart"/></svg>
     </div>
+    <nav class="topbar">
+      <a class="brand" href="/"><img src="/interno/assets/img/Logo%20principal.png" alt="" width="44" height="44"><span>Club MaiTeam</span></a>
+      <?php if ($ventaActiva): ?><a class="topbar-cta" href="#entradas">Entradas</a><?php endif; ?>
+    </nav>
+    <div class="hero-content">
+      <p class="eyebrow">Gala de fin de año · Patinaje artístico</p>
+      <h1><span class="h1-small">Alicia en el</span> País de las Maravillas</h1>
+      <p class="hero-sub"><?= e($evento['subtitulo'] ?? 'Gala de fin de año · Club MaiTeam') ?></p>
+      <div class="hero-meta">
+        <span class="chip"><svg><use href="#s-watch"/></svg><?= e(gala_fecha_larga($evento['fecha_hora'] ?? null)) ?></span>
+        <?php if (!empty($evento['lugar'])): ?><span class="chip"><svg><use href="#s-key"/></svg><?= e($evento['lugar']) ?></span><?php endif; ?>
+      </div>
+      <?php if ($fechaIso): ?>
+      <div class="countdown" data-countdown="<?= e($fechaIso) ?>" aria-live="off">
+        <div><strong data-cd="d">–</strong><span>días</span></div>
+        <div><strong data-cd="h">–</strong><span>horas</span></div>
+        <div><strong data-cd="m">–</strong><span>min</span></div>
+        <div><strong data-cd="s">–</strong><span>seg</span></div>
+      </div>
+      <?php endif; ?>
+      <a class="btn btn-gold" href="#entradas"><?= $ventaActiva ? 'Comprar entradas' : 'Ver detalles' ?></a>
+    </div>
+    <p class="quote">«Aquí todos estamos locos.» <span>— Lewis Carroll</span></p>
+    <div class="checker" aria-hidden="true"></div>
   </header>
 
-  <main class="container pb-4">
-    <section id="expenses" class="tab-panel active">
-      <div class="row g-4">
-        <div class="col-lg-6">
-          <div class="card shadow-sm">
-            <div class="card-body">
-              <h2 class="h5 mb-3">Registrar gasto</h2>
-              <form id="expense-form" class="vstack gap-2" enctype="multipart/form-data">
-                <label class="form-label" for="expense-date">Fecha</label>
-                <input class="form-control" type="date" id="expense-date" required>
-                <label class="form-label" for="expense-concept">Concepto</label>
-                <input class="form-control" type="text" id="expense-concept" placeholder="Ej: Decoracion" required>
-                <label class="form-label" for="expense-amount">Monto</label>
-                <input class="form-control" type="number" id="expense-amount" min="1" step="0.01" placeholder="Ej: 25000" required>
-                <label class="form-label" for="expense-receipt">Comprobante (opcional)</label>
-                <input class="form-control" type="file" id="expense-receipt" accept="image/*">
-                <div class="form-check mt-1">
-                  <input class="form-check-input" type="checkbox" id="expense-reimbursable">
-                  <label class="form-check-label" for="expense-reimbursable">Reembolsable</label>
-                </div>
-                <button class="btn btn-primary mt-2" type="submit">Agregar gasto</button>
-              </form>
-            </div>
-          </div>
+  <main>
+    <section class="intro">
+      <div class="wrap">
+        <h2>Sigue al conejo blanco</h2>
+        <p>Nuestras patinadoras te invitan a caer por la madriguera: una tarde de coreografías, tazas de té, naipes que bailan y una Reina de Corazones muy impaciente. La gala de fin de año reúne a todo el club en un solo cuento.</p>
+      </div>
+    </section>
+
+    <section class="details">
+      <div class="wrap cards3">
+        <article class="pcard">
+          <span class="pc-corner tl">A<svg><use href="#s-heart"/></svg></span>
+          <svg class="pc-icon"><use href="#s-watch"/></svg>
+          <h3>¿Cuándo?</h3>
+          <p><?= e(gala_fecha_larga($evento['fecha_hora'] ?? null)) ?></p>
+          <span class="pc-corner br">A<svg><use href="#s-heart"/></svg></span>
+        </article>
+        <article class="pcard dark">
+          <span class="pc-corner tl">K<svg><use href="#s-spade"/></svg></span>
+          <svg class="pc-icon"><use href="#s-key"/></svg>
+          <h3>¿Dónde?</h3>
+          <p><?= e($evento['lugar'] ?? 'Lugar por confirmar') ?><?php if (!empty($evento['direccion'])): ?><br><small><?= e($evento['direccion']) ?></small><?php endif; ?></p>
+          <span class="pc-corner br">K<svg><use href="#s-spade"/></svg></span>
+        </article>
+        <article class="pcard">
+          <span class="pc-corner tl">Q<svg><use href="#s-diamond"/></svg></span>
+          <svg class="pc-icon"><use href="#s-cup"/></svg>
+          <h3>Entrada</h3>
+          <p><?= $precio > 0 ? e(gala_clp($precio)) . ' <small>por persona</small>' : 'Valor por confirmar' ?></p>
+          <span class="pc-corner br">Q<svg><use href="#s-diamond"/></svg></span>
+        </article>
+      </div>
+    </section>
+
+    <section class="tickets" id="entradas">
+      <div class="wrap tickets-grid">
+        <div class="tickets-copy">
+          <h2>Entradas</h2>
+          <ol class="steps">
+            <li><strong>Compra online</strong> y paga con Mercado Pago (tarjeta, débito o transferencia).</li>
+            <li><strong>Recibe tus entradas</strong> con un código QR por persona. Guarda el enlace o toma una captura.</li>
+            <li><strong>Muestra el QR</strong> en la puerta el día de la gala. Cada código se puede usar una sola vez.</li>
+          </ol>
         </div>
-        <div class="col-lg-6">
-          <div class="card shadow-sm">
-            <div class="card-body">
-              <h2 class="h5 mb-1">Listado de gastos</h2>
-              <div class="text-muted small mb-2">Datos guardados en JSON local.</div>
-              <div class="table-responsive">
-                <table class="table table-sm align-middle">
-                  <thead>
-                    <tr>
-                      <th>Fecha</th>
-                      <th>Concepto</th>
-                      <th>Monto</th>
-                      <th>Comprobante</th>
-                      <th>Reembolso</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody id="expense-rows"></tbody>
-                </table>
-              </div>
-              <div class="fw-bold text-end">Total: $<span id="expense-total">0</span></div>
-            </div>
+
+        <div class="ticket-form">
+          <div class="tf-head">
+            <span>Invitación</span>
+            <strong><?= $precio > 0 ? e(gala_clp($precio)) : '—' ?></strong>
           </div>
+          <?php if (!$evento): ?>
+            <p class="notice">Muy pronto publicaremos la información de la gala.</p>
+          <?php elseif (!$ventaActiva): ?>
+            <p class="notice">La venta de entradas abrirá pronto. ¡Vuelve a visitarnos!</p>
+          <?php elseif ($disponibles <= 0): ?>
+            <p class="notice">¡Entradas agotadas! Gracias por acompañarnos.</p>
+          <?php else: ?>
+            <?php if ($error): ?><p class="alert" role="alert"><?= e($error) ?></p><?php endif; ?>
+            <form method="post" action="#entradas" data-precio="<?= $precio ?>">
+              <input type="hidden" name="action" value="comprar">
+              <label>Nombre y apellido
+                <input name="nombre" required maxlength="120" autocomplete="name" value="<?= e($form['nombre']) ?>">
+              </label>
+              <label>Correo
+                <input name="email" type="email" required maxlength="160" autocomplete="email" value="<?= e($form['email']) ?>">
+              </label>
+              <label>Teléfono <small>(opcional)</small>
+                <input name="telefono" type="tel" maxlength="40" autocomplete="tel" value="<?= e($form['telefono']) ?>">
+              </label>
+              <label>Cantidad de entradas
+                <div class="qty">
+                  <button type="button" data-qty="-1" aria-label="Quitar una">−</button>
+                  <input name="cantidad" type="number" min="1" max="<?= $maxCompra ?>" value="<?= max(1, min($maxCompra, (int) $form['cantidad'])) ?>" inputmode="numeric">
+                  <button type="button" data-qty="1" aria-label="Agregar una">+</button>
+                </div>
+              </label>
+              <p class="total">Total <strong data-total><?= e(gala_clp($precio * max(1, min($maxCompra, (int) $form['cantidad'])))) ?></strong></p>
+              <button class="btn btn-red" type="submit">Pagar con Mercado Pago</button>
+              <p class="fine">Tus entradas quedan reservadas por <?= GALA_RESERVA_MINUTOS ?> minutos mientras completas el pago.<?php if ($disponibles <= 50): ?> Quedan <?= $disponibles ?>.<?php endif; ?></p>
+            </form>
+          <?php endif; ?>
         </div>
       </div>
     </section>
 
-    <section id="payments" class="tab-panel">
-      <div class="row g-4">
-        <div class="col-12">
-          <div class="card shadow-sm">
-            <div class="card-body">
-              <h2 class="h5 mb-3">Rendicion de entradas</h2>
-              <div class="bg-body-tertiary rounded p-3 mb-4">
-                <div class="fw-semibold">Valores:</div>
-                <div>Cuota fija: $10.000</div>
-                <div>Valor entrada: $4.000</div>
-              </div>
-
-              <h3 class="h6 mb-3">Registro de pago</h3>
-              <form id="payment-form" class="row g-3">
-                <div class="col-md-6">
-                  <label class="form-label" for="payment-apoderado">Nombre del apoderado</label>
-                  <input class="form-control" type="text" id="payment-apoderado" placeholder="Ej: Maria Gonzalez" required>
-                </div>
-                <div class="col-md-6">
-                  <label class="form-label" for="payment-athlete">Nombre del deportista</label>
-                  <input class="form-control" type="text" id="payment-athlete" placeholder="Ej: Sofia Perez">
-                </div>
-                <div class="col-md-6">
-                  <label class="form-label" for="payment-tickets">Cantidad de entradas</label>
-                  <input class="form-control" type="number" id="payment-tickets" min="0" step="1" value="0" required>
-                </div>
-                <div class="col-md-6">
-                  <label class="form-label" for="payment-method">Forma de pago</label>
-                  <select class="form-select" id="payment-method">
-                    <option value="Efectivo">Efectivo</option>
-                    <option value="Transferencia">Transferencia</option>
-                    <option value="Tarjeta">Tarjeta</option>
-                    <option value="Otro">Otro</option>
-                  </select>
-                </div>
-                <div class="col-md-6">
-                  <label class="form-label" for="payment-include-fixed">Incluye cuota fija</label>
-                  <select class="form-select" id="payment-include-fixed">
-                    <option value="yes" selected>Si ($10.000)</option>
-                    <option value="no">No</option>
-                  </select>
-                </div>
-                <div class="col-md-6">
-                  <label class="form-label" for="payment-date">Fecha</label>
-                  <input class="form-control" type="date" id="payment-date" required>
-                </div>
-                <div class="col-12">
-                  <label class="form-label" for="payment-notes">Observaciones</label>
-                  <textarea class="form-control" id="payment-notes" rows="3" placeholder="Ej: pago realizado via transferencia"></textarea>
-                </div>
-                <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                  <div class="fw-semibold">Total a pagar: $<span id="payment-total-preview">0</span></div>
-                  <button class="btn btn-dark px-4" type="submit">Guardar registro</button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-
-        <div class="col-12">
-          <div class="card shadow-sm">
-            <div class="card-body">
-              <h3 class="h6 mb-2">Registros ingresados</h3>
-              <div class="table-responsive">
-                <table class="table table-sm align-middle">
-                  <thead>
-                    <tr>
-                      <th>Fecha</th>
-                      <th>Apoderado</th>
-                      <th>Deportista</th>
-                      <th>Entradas</th>
-                      <th>Cuota</th>
-                      <th>Total</th>
-                      <th>Pago</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody id="payment-rows"></tbody>
-                </table>
-              </div>
-              <div class="fw-bold text-end">Total: $<span id="payment-total">0</span></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="summary" class="tab-panel">
-      <div class="row g-4">
-        <div class="col-12 col-lg-8 mx-auto">
-          <div class="card shadow-sm">
-            <div class="card-body">
-              <h2 class="h5 mb-3">Resumen general</h2>
-              <div class="d-flex flex-column gap-3">
-                <div class="d-flex justify-content-between align-items-center">
-                  <span>Total ingresos</span>
-                  <span class="fw-semibold">$<span id="summary-income">0</span></span>
-                </div>
-                <div class="d-flex justify-content-between align-items-center">
-                  <span>Total gastos</span>
-                  <span class="fw-semibold">$<span id="summary-expenses">0</span></span>
-                </div>
-                <hr class="my-1">
-                <div class="d-flex justify-content-between align-items-center">
-                  <span class="fw-semibold">Saldo (ingresos - gastos)</span>
-                  <span class="fw-bold fs-5">$<span id="summary-balance">0</span></span>
-                </div>
-              </div>
-              <div class="text-muted small mt-3">Se actualiza automaticamente al registrar o eliminar datos.</div>
-            </div>
-          </div>
-        </div>
+    <section class="faq">
+      <div class="wrap">
+        <h2>Preguntas frecuentes</h2>
+        <details><summary>¿Cómo recibo mis entradas?</summary><p>Al terminar el pago vuelves a esta página y ves tus entradas con su código QR. Guarda ese enlace: es tu acceso. Si lo pierdes, escríbenos y te lo reenviamos.</p></details>
+        <details><summary>¿Puedo mostrar el QR desde el celular?</summary><p>Sí. Puedes mostrarlo en pantalla o impreso. Cada QR sirve para una persona y una sola vez.</p></details>
+        <details><summary>¿Habrá casino?</summary><p>Sí, habrá casino con comida y bebidas. Se puede pagar con efectivo o tarjeta.</p></details>
       </div>
     </section>
   </main>
 
+  <footer class="footer">
+    <div class="checker small" aria-hidden="true"></div>
+    <div class="wrap footer-inner">
+      <img src="/interno/assets/img/Logo%20principal.png" alt="Club MaiTeam" width="64" height="64">
+      <p>Club MaiTeam · Patinaje artístico<br><small>Gala inspirada en la obra de Lewis Carroll.</small></p>
+    </div>
+  </footer>
+
   <script>
-    const apiUrl = 'api.php';
-    const FIXED_FEE = 10000;
-    const TICKET_PRICE = 4000;
-
-    const tabs = document.querySelectorAll('.nav-link[data-tab]');
-    const panels = document.querySelectorAll('.tab-panel');
-    tabs.forEach(btn => {
-      btn.addEventListener('click', () => {
-        tabs.forEach(b => b.classList.remove('active'));
-        panels.forEach(p => p.classList.remove('active'));
-        btn.classList.add('active');
-        document.getElementById(btn.dataset.tab).classList.add('active');
-      });
-    });
-
-    function formatCurrency(value) {
-      return Number(value).toLocaleString('es-CL');
-    }
-
-    let lastExpenseTotal = 0;
-    let lastPaymentTotal = 0;
-
-    function updateSummary() {
-      document.getElementById('summary-income').textContent = formatCurrency(lastPaymentTotal);
-      document.getElementById('summary-expenses').textContent = formatCurrency(lastExpenseTotal);
-      const balance = lastPaymentTotal - lastExpenseTotal;
-      document.getElementById('summary-balance').textContent = formatCurrency(balance);
-    }
-
-    async function loadExpenses() {
-      const res = await fetch(`${apiUrl}?action=get_expenses`);
-      const data = await res.json();
-      const rows = document.getElementById('expense-rows');
-      rows.innerHTML = '';
-      data.items.forEach(item => {
-        const tr = document.createElement('tr');
-        const receiptCell = item.receipt_url
-          ? `<a class="btn btn-sm btn-outline-secondary" href="${item.receipt_url}" target="_blank" rel="noopener">Ver</a>`
-          : '<span class="text-muted">—</span>';
-        const reimbursable = Boolean(item.reimbursable);
-        const reimbursed = Boolean(item.reimbursed);
-        const statusLabel = reimbursable ? (reimbursed ? 'Reembolsado' : 'Pendiente') : 'No aplica';
-        const statusClass = reimbursable ? (reimbursed ? 'text-success' : 'text-warning') : 'text-muted';
-        const toggleBtn = reimbursable
-          ? `<button class="btn btn-sm btn-outline-success me-2" data-action="toggle-reimbursed" data-id="${item.id}">${reimbursed ? 'Marcar pendiente' : 'Marcar reembolsado'}</button>`
-          : '';
-        tr.innerHTML = `
-          <td>${item.date}</td>
-          <td>${item.concept}</td>
-          <td>$${formatCurrency(item.amount)}</td>
-          <td>${receiptCell}</td>
-          <td class="${statusClass}">${statusLabel}</td>
-          <td>
-            ${toggleBtn}
-            <button class="btn btn-sm btn-outline-danger" data-action="delete-expense" data-id="${item.id}">Eliminar</button>
-          </td>
-        `;
-        const deleteBtn = tr.querySelector('[data-action="delete-expense"]');
-        deleteBtn.addEventListener('click', () => deleteExpense(item.id));
-        const toggle = tr.querySelector('[data-action="toggle-reimbursed"]');
-        if (toggle) {
-          toggle.addEventListener('click', () => toggleExpenseReimbursed(item.id));
-        }
-        rows.appendChild(tr);
-      });
-      lastExpenseTotal = Number(data.total || 0);
-      document.getElementById('expense-total').textContent = formatCurrency(lastExpenseTotal);
-      updateSummary();
-    }
-
-    async function loadPayments() {
-      const res = await fetch(`${apiUrl}?action=get_payments`);
-      const data = await res.json();
-      const rows = document.getElementById('payment-rows');
-      rows.innerHTML = '';
-      data.items.forEach(item => {
-        const tr = document.createElement('tr');
-        const fixedFeeApplied = Number(item.fixed_fee_applied ?? (item.include_fixed ? item.fixed_fee : 0) ?? 0);
-        tr.innerHTML = `
-          <td>${item.date}</td>
-          <td>${item.apoderado}</td>
-          <td>${item.athlete || '-'}</td>
-          <td>${item.tickets}</td>
-          <td>$${formatCurrency(fixedFeeApplied)}</td>
-          <td>$${formatCurrency(item.total)}</td>
-          <td>${item.payment_method || '-'}</td>
-          <td><button class="btn btn-sm btn-outline-danger" data-id="${item.id}">Eliminar</button></td>
-        `;
-        tr.querySelector('button').addEventListener('click', () => deletePayment(item.id));
-        rows.appendChild(tr);
-      });
-      lastPaymentTotal = Number(data.total || 0);
-      document.getElementById('payment-total').textContent = formatCurrency(lastPaymentTotal);
-      updateSummary();
-    }
-
-    async function addExpense(formData) {
-      await fetch(`${apiUrl}?action=add_expense`, {
-        method: 'POST',
-        body: formData
-      });
-      await loadExpenses();
-    }
-
-    async function deleteExpense(id) {
-      await fetch(`${apiUrl}?action=delete_expense`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id })
-      });
-      await loadExpenses();
-    }
-
-    async function toggleExpenseReimbursed(id) {
-      await fetch(`${apiUrl}?action=toggle_expense_reimbursed`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id })
-      });
-      await loadExpenses();
-    }
-
-    async function addPayment(payload) {
-      await fetch(`${apiUrl}?action=add_payment`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      await loadPayments();
-    }
-
-    async function deletePayment(id) {
-      await fetch(`${apiUrl}?action=delete_payment`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id })
-      });
-      await loadPayments();
-    }
-
-    document.getElementById('expense-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const formData = new FormData();
-      formData.append('date', document.getElementById('expense-date').value);
-      formData.append('concept', document.getElementById('expense-concept').value.trim());
-      formData.append('amount', document.getElementById('expense-amount').value);
-      formData.append('reimbursable', document.getElementById('expense-reimbursable').checked ? '1' : '0');
-      const receiptInput = document.getElementById('expense-receipt');
-      if (receiptInput.files[0]) {
-        formData.append('receipt', receiptInput.files[0]);
-      }
-      await addExpense(formData);
-      e.target.reset();
-    });
-
-    document.getElementById('payment-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const payload = {
-        date: document.getElementById('payment-date').value,
-        apoderado: document.getElementById('payment-apoderado').value.trim(),
-        athlete: document.getElementById('payment-athlete').value.trim(),
-        payment_method: document.getElementById('payment-method').value,
-        include_fixed: document.getElementById('payment-include-fixed').value === 'yes',
-        notes: document.getElementById('payment-notes').value.trim(),
-        tickets: Number(document.getElementById('payment-tickets').value)
+  (() => {
+    const fmt = n => '$' + n.toLocaleString('es-CL');
+    const form = document.querySelector('form[data-precio]');
+    if (form) {
+      const precio = Number(form.dataset.precio);
+      const input = form.querySelector('input[name=cantidad]');
+      const total = form.querySelector('[data-total]');
+      const update = () => {
+        const max = Number(input.max), n = Math.min(max, Math.max(1, parseInt(input.value, 10) || 1));
+        total.textContent = fmt(precio * n);
       };
-      await addPayment(payload);
-      e.target.reset();
-      document.getElementById('payment-include-fixed').value = 'yes';
-      updatePaymentTotalPreview();
-    });
-
-    function updatePaymentTotalPreview() {
-      const tickets = Number(document.getElementById('payment-tickets').value || 0);
-      const includeFixed = document.getElementById('payment-include-fixed').value === 'yes';
-      const total = (includeFixed ? FIXED_FEE : 0) + (tickets * TICKET_PRICE);
-      document.getElementById('payment-total-preview').textContent = formatCurrency(total);
+      form.querySelectorAll('[data-qty]').forEach(b => b.addEventListener('click', () => {
+        input.value = Math.min(Number(input.max), Math.max(1, (parseInt(input.value, 10) || 1) + Number(b.dataset.qty)));
+        update();
+      }));
+      input.addEventListener('input', update);
+      form.addEventListener('submit', () => { form.querySelector('button[type=submit]').disabled = true; });
     }
-
-    document.getElementById('payment-tickets').addEventListener('input', updatePaymentTotalPreview);
-    document.getElementById('payment-include-fixed').addEventListener('change', updatePaymentTotalPreview);
-
-    loadExpenses();
-    loadPayments();
-    updatePaymentTotalPreview();
+    const cd = document.querySelector('[data-countdown]');
+    if (cd) {
+      const target = new Date(cd.dataset.countdown).getTime();
+      const set = (k, v) => { cd.querySelector(`[data-cd=${k}]`).textContent = String(v).padStart(2, '0'); };
+      const tick = () => {
+        let s = Math.max(0, Math.floor((target - Date.now()) / 1000));
+        if (s === 0) { cd.classList.add('done'); }
+        set('d', Math.floor(s / 86400)); s %= 86400;
+        set('h', Math.floor(s / 3600)); s %= 3600;
+        set('m', Math.floor(s / 60)); set('s', s % 60);
+      };
+      tick(); setInterval(tick, 1000);
+    }
+  })();
   </script>
 </body>
 </html>

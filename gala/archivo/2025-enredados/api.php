@@ -98,6 +98,11 @@ function respond(array $payload, int $status = 200): void {
 
 $action = $_GET['action'] ?? '';
 
+// Gala 2025 archivada: solo lectura.
+if (!in_array($action, ['get_expenses', 'get_payments'], true)) {
+    respond(['ok' => false, 'error' => 'Gala archivada: solo lectura'], 403);
+}
+
 switch ($action) {
     case 'get_expenses': {
         $data = read_json(EXPENSES_FILE);
