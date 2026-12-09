@@ -1,0 +1,62 @@
+<svg class="mei-svg" viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mei, la osita del Club MaiTeam, vestida de Alicia">
+<style>
+.mei-svg{overflow:visible}
+.mei-svg .mei-clasica{display:none}
+.mei-svg.mei-traje-clasica .mei-clasica{display:inline}
+.mei-svg.mei-traje-clasica .mei-alicia{display:none}
+.mei-svg .mei-body{transform-origin:200px 380px;animation:mei-bob 2.6s ease-in-out infinite}
+.mei-svg .mei-shadow{transform-box:fill-box;transform-origin:center;animation:mei-shadow 2.6s ease-in-out infinite}
+.mei-svg .mei-head{transform-origin:200px 240px;animation:mei-tilt 5.2s ease-in-out infinite}
+.mei-svg .mei-blink{opacity:0;animation:mei-blink 4.4s steps(1) infinite}
+.mei-svg .mei-wave{transform-origin:264px 266px;animation:mei-wave 1.8s ease-in-out infinite}
+.mei-svg .mei-watch{transform-origin:110px 312px;animation:mei-swing 2.4s ease-in-out infinite}
+.mei-svg .mei-skirt{transform-origin:200px 244px;animation:mei-sway 2.6s ease-in-out infinite}
+.mei-svg.mei-quieta *{animation-play-state:paused}
+.mei-svg.mei-baila .mei-body{animation:mei-dance 1.1s ease-in-out infinite}
+.mei-svg.mei-baila .mei-wave{animation-duration:.55s}
+.mei-svg.mei-salta .mei-body{animation:mei-hop .7s cubic-bezier(.3,.7,.4,1) 2}
+@keyframes mei-bob{0%,100%{transform:translateY(0) scale(1,1)}50%{transform:translateY(-5px) scale(.99,1.01)}}
+@keyframes mei-shadow{0%,100%{transform:scaleX(1);opacity:.12}50%{transform:scaleX(.92);opacity:.08}}
+@keyframes mei-tilt{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+@keyframes mei-blink{0%{opacity:0}93%{opacity:1}96%{opacity:0}}
+@keyframes mei-wave{0%,100%{transform:rotate(0)}30%{transform:rotate(-20deg)}65%{transform:rotate(10deg)}}
+@keyframes mei-swing{0%,100%{transform:rotate(9deg)}50%{transform:rotate(-9deg)}}
+@keyframes mei-sway{0%,100%{transform:rotate(-1.5deg)}50%{transform:rotate(1.5deg)}}
+@keyframes mei-dance{0%,100%{transform:translateY(0) rotate(-5deg)}25%{transform:translateY(-14px) rotate(0)}50%{transform:translateY(0) rotate(5deg)}75%{transform:translateY(-14px) rotate(0)}}
+@keyframes mei-hop{0%,100%{transform:translateY(0) scale(1,1)}15%{transform:translateY(4px) scale(1.05,.94)}50%{transform:translateY(-46px) scale(.97,1.04)}85%{transform:translateY(2px) scale(1.03,.97)}}
+@media (prefers-reduced-motion:reduce){.mei-svg *{animation:none!important}.mei-svg .mei-blink{opacity:0}}
+</style>
+<ellipse class="mei-shadow" cx="200" cy="384" rx="92" ry="9" fill="#151320" opacity=".12"/>
+<g class="mei-body">
+  <path d="M200.0,238.0 Q213.9,235.0 226.0,241.7 Q240.0,242.8 248.9,252.5 Q261.3,257.6 265.8,269.0 Q275.2,277.4 274.8,289.2 Q280.0,300.0 274.8,310.8 Q275.2,322.6 265.8,331.0 Q261.3,342.4 248.9,347.5 Q240.0,357.2 226.0,358.3 Q213.9,365.0 200.0,362.0 Q186.1,365.0 174.0,358.3 Q160.0,357.2 151.1,347.5 Q138.7,342.4 134.2,331.0 Q124.8,322.6 125.2,310.8 Q120.0,300.0 125.2,289.2 Q124.8,277.4 134.2,269.0 Q138.7,257.6 151.1,252.5 Q160.0,242.8 174.0,241.7 Q186.1,235.0 200.0,238.0 Z" fill="#fff" stroke="#b4b4b4" stroke-width="3.5" stroke-linejoin="round"/>
+  <ellipse class="mei-clasica" cx="200" cy="310" rx="40" ry="34" fill="#ffdde5"/>
+  <g class="mei-alicia mei-skirt">
+    <path d="M150,244 C136,284 118,326 114,362 Q122.6,370 131.2,362 Q139.8,370 148.4,362 Q157.0,370 165.6,362 Q174.2,370 182.8,362 Q191.4,370 200.0,362 Q208.6,370 217.2,362 Q225.8,370 234.4,362 Q243.0,370 251.6,362 Q260.2,370 268.8,362 Q277.4,370 286.0,362 C282,326 264,284 250,244 Z" fill="#9cc9f2" stroke="#5d91c9" stroke-width="3.5" stroke-linejoin="round"/>
+    <path d="M160,250 C154,284 150,318 146,348 Q151.4,354 156.8,348 Q162.2,354 167.6,348 Q173.0,354 178.4,348 Q183.8,354 189.2,348 Q194.6,354 200.0,348 Q205.4,354 210.8,348 Q216.2,354 221.6,348 Q227.0,354 232.4,348 Q237.8,354 243.2,348 Q248.6,354 254.0,348 C250,318 246,284 240,250 Z" fill="#fff" stroke="#cfcddb" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M200,300 c-4,-7 -15,-4 -12,4 c2,5 12,11 12,11 c0,0 10,-6 12,-11 c3,-8 -8,-11 -12,-4 z" fill="#f58cbf"/>
+  </g>
+  <g class="mei-clasica"><ellipse cx="164" cy="362" rx="24" ry="16" fill="#fff" stroke="#b4b4b4" stroke-width="3.5"/><ellipse cx="164" cy="365" rx="9" ry="6.5" fill="#ffd6d6"/><circle cx="153" cy="357" r="3.2" fill="#ffd6d6"/><circle cx="164" cy="354" r="3.2" fill="#ffd6d6"/><circle cx="175" cy="357" r="3.2" fill="#ffd6d6"/><ellipse cx="236" cy="362" rx="24" ry="16" fill="#fff" stroke="#b4b4b4" stroke-width="3.5"/><ellipse cx="236" cy="365" rx="9" ry="6.5" fill="#ffd6d6"/><circle cx="225" cy="357" r="3.2" fill="#ffd6d6"/><circle cx="236" cy="354" r="3.2" fill="#ffd6d6"/><circle cx="247" cy="357" r="3.2" fill="#ffd6d6"/></g>
+  <g class="mei-alicia">
+    <ellipse cx="164" cy="366" rx="25" ry="14" fill="#151320"/><ellipse cx="236" cy="366" rx="25" ry="14" fill="#151320"/>
+    <path d="M153,358 q11,-6 22,0 M225,358 q11,-6 22,0" stroke="#fff" stroke-opacity=".55" stroke-width="3" fill="none" stroke-linecap="round"/>
+  </g>
+  <g class="mei-watch mei-alicia">
+    <path d="M110,312 L98,336" stroke="#c9a13a" stroke-width="3" stroke-dasharray="3 3"/>
+    <circle cx="94" cy="352" r="16" fill="#f2d283" stroke="#b98f2b" stroke-width="3.5"/>
+    <circle cx="94" cy="352" r="10" fill="#fffaf0"/>
+    <path d="M94,352 L94,345 M94,352 L99,355" stroke="#151320" stroke-width="2.5" stroke-linecap="round"/>
+    <rect x="90" y="331" width="8" height="6" rx="2" fill="#b98f2b"/>
+  </g>
+  <g class="mei-clasica mei-watch">
+    <path d="M104,334 c-6,-9 -20,-5 -16,6 c2,6 16,15 16,15 c0,0 14,-9 16,-15 c4,-11 -10,-15 -16,-6 z" fill="#f58cbf" stroke="#d8679a" stroke-width="2.5"/>
+  </g>
+  <ellipse cx="120" cy="292" rx="18" ry="26" transform="rotate(32 120 292)" fill="#fff" stroke="#b4b4b4" stroke-width="3.5"/><ellipse cx="111.0" cy="306.4" rx="6.5" ry="5" fill="#ffd6d6"/>
+  <circle class="mei-alicia" cx="140" cy="262" r="19" fill="#9cc9f2" stroke="#5d91c9" stroke-width="3.5"/>
+  <g class="mei-wave"><ellipse cx="304" cy="252" rx="18" ry="26" transform="rotate(-130 304 252)" fill="#fff" stroke="#b4b4b4" stroke-width="3.5"/><ellipse cx="317.0" cy="241.1" rx="6.5" ry="5" fill="#ffd6d6"/></g>
+  <circle class="mei-alicia" cx="260" cy="262" r="19" fill="#9cc9f2" stroke="#5d91c9" stroke-width="3.5"/>
+  <g class="mei-head">
+    <image href="/gala/assets/mei-cara.webp" x="50" y="12" width="300" height="237.6"/>
+    <g class="mei-blink"><ellipse cx="138" cy="147" rx="35" ry="42" fill="#fff"/><path d="M109,151 q29,20.9 58,0" fill="none" stroke="#151320" stroke-width="5" stroke-linecap="round"/><path d="M111,153 l-9,-6 M117,159 l-8,-2" stroke="#151320" stroke-width="4" stroke-linecap="round"/><ellipse cx="253" cy="140" rx="34" ry="41" fill="#fff"/><path d="M225,144 q28,20.4 56,0" fill="none" stroke="#151320" stroke-width="5" stroke-linecap="round"/><path d="M279,146 l9,-6 M273,152 l8,-2" stroke="#151320" stroke-width="4" stroke-linecap="round"/></g>
+  </g>
+</g>
+</svg>

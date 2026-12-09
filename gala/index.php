@@ -55,7 +55,7 @@ $nombreEvento = $evento['nombre'] ?? 'Alicia en el País de las Maravillas';
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/gala.css?v=1">
+  <link rel="stylesheet" href="assets/gala.css?v=3">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -109,9 +109,16 @@ $nombreEvento = $evento['nombre'] ?? 'Alicia en el País de las Maravillas';
 
   <main>
     <section class="intro">
-      <div class="wrap">
-        <h2>Sigue al conejo blanco</h2>
-        <p>Nuestras patinadoras te invitan a caer por la madriguera: una tarde de coreografías, tazas de té, naipes que bailan y una Reina de Corazones muy impaciente. La gala de fin de año reúne a todo el club en un solo cuento.</p>
+      <div class="wrap intro-grid">
+        <button class="mei" type="button" data-mei aria-label="Mei, la osita del club vestida de Alicia. Toca para que salte.">
+          <?php readfile(__DIR__ . '/assets/mei-alicia.svg'); ?>
+          <span class="mei-bubble" aria-hidden="true">¡Te espero en la gala!</span>
+        </button>
+        <div class="intro-copy">
+          <h2>Sigue al conejo blanco</h2>
+          <p>Nuestras patinadoras te invitan a caer por la madriguera: una tarde de coreografías, tazas de té, naipes que bailan y una Reina de Corazones muy impaciente. La gala de fin de año reúne a todo el club en un solo cuento.</p>
+          <p class="intro-mei">Mei, la osita del club, ya tiene su vestido de Alicia y su reloj listo para no llegar tarde.</p>
+        </div>
       </div>
     </section>
 
@@ -228,6 +235,15 @@ $nombreEvento = $evento['nombre'] ?? 'Alicia en el País de las Maravillas';
       }));
       input.addEventListener('input', update);
       form.addEventListener('submit', () => { form.querySelector('button[type=submit]').disabled = true; });
+    }
+    const mei = document.querySelector('[data-mei]');
+    if (mei) {
+      const svg = mei.querySelector('svg');
+      mei.addEventListener('click', () => {
+        svg.classList.remove('mei-salta'); void svg.getBoundingClientRect(); svg.classList.add('mei-salta');
+        mei.classList.add('talk'); clearTimeout(mei._t);
+        mei._t = setTimeout(() => { svg.classList.remove('mei-salta'); mei.classList.remove('talk'); }, 2600);
+      });
     }
     const cd = document.querySelector('[data-countdown]');
     if (cd) {
