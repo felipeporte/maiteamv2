@@ -125,7 +125,6 @@ function renderShell() {
     </header>
     <main class="main" id="view"></main>
     ${tabs.length > 1 ? `<nav class="tabs">${tabs.map(t => `<button data-tab="${t.key}"><span class="ico">${t.ico}</span>${t.label}</button>`).join('')}</nav>` : ''}`;
-  if (tabs.length <= 1) document.body.style.paddingBottom = '20px'; else document.body.style.paddingBottom = '';
   $app.querySelector('[data-logout]').onclick = async () => {
     if (!confirm('¿Cerrar sesión en este dispositivo?')) return;
     try { await api('logout', { body: {} }); } catch { /* igual salimos */ }
