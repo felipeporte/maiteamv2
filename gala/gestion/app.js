@@ -156,7 +156,8 @@ function go(key) {
 // ------------------------------------------------------------------ puerta
 let scanner = null;
 
-function stopScanner() {
+function stopScanner(olvidar = true) {
+  if (olvidar) S.camActiva = false;
   if (!scanner) return;
   scanner.stopped = true;
   scanner.stream?.getTracks().forEach(t => t.stop());
@@ -175,23 +176,32 @@ async function startScanner(box, onCode) {
   const video = box.querySelector('video');
   const state = { stopped: false, paused: false, last: '', lastAt: 0 };
   scanner = state;
-  try {
-    state.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-  } catch {
-    toast('No se pudo usar la cámara. Revisa los permisos del navegador.', true);
+  if (!navigator.mediaDevices?.getUserMedia) {
+    toast('Este navegador no permite usar la cámara aquí. Usa el código manual.', true);
     scanner = null;
     return false;
   }
-  video.srcObject = state.stream;
+  try {
+    state.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+  } catch {
+    toast('No se pudo usar la cámara. Revisa los permisos del navegador.', true);
+    if (scanner === state) scanner = null;
+    return false;
+  }
+  if (state.stopped) { state.stream.getTracks().forEach(t => t.stop()); return false; }
+  video.muted = true;
+  video.setAttribute('muted', '');
   video.setAttribute('playsinline', '');
-  await video.play();
+  video.srcObject = state.stream;
+  try { await video.play(); } catch { /* algunos navegadores reproducen solos al tener srcObject */ }
+  S.camActiva = true;
 
   let detect;
   if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats?.() || []).includes('qr_code')) {
     const det = new BarcodeDetector({ formats: ['qr_code'] });
     detect = async () => (await det.detect(video))[0]?.rawValue;
   } else {
-    try { await loadScript(JSQR_URL); } catch { toast('No se pudo cargar el lector QR. Usa el código manual.', true); return false; }
+    try { await loadScript(JSQR_URL); } catch { stopScanner(); toast('No se pudo cargar el lector QR. Usa el código manual.', true); return false; }
     const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
     detect = async () => {
       const w = video.videoWidth, hh = video.videoHeight; if (!w) return null;
@@ -264,10 +274,17 @@ function renderPuerta(view) {
   S.timers.push(setInterval(() => api('resumen_puerta').then(r => setResumen(r.resumen)).catch(() => {}), 20000));
 
   const box = view.querySelector('.scanner');
-  view.querySelector('[data-cam]').onclick = async () => {
+  const encender = async () => {
+    const btn = box.querySelector('[data-cam]');
+    btn.disabled = true; btn.textContent = 'Abriendo cámara…';
     const ok = await startScanner(box, validar);
-    if (ok) { box.querySelector('.start').hidden = true; box.querySelector('.frame').hidden = false; }
+    box.querySelector('.start').hidden = ok;
+    box.querySelector('.frame').hidden = !ok;
+    btn.disabled = false; btn.textContent = '📷 Activar cámara';
   };
+  box.querySelector('[data-cam]').onclick = encender;
+  S.reanudarCamara = () => { if (S.camActiva && document.body.contains(box)) encender(); };
+  if (S.camActiva) encender();
   view.querySelector('[data-manual]').onsubmit = async e => {
     e.preventDefault();
     const input = e.target.codigo; const c = input.value.trim();
@@ -353,7 +370,7 @@ function cobrar(metodo, total, onDone) {
   const sugeridos = [...new Set([total, Math.ceil(total / 1000) * 1000, Math.ceil(total / 5000) * 5000, Math.ceil(total / 10000) * 10000, 20000].filter(v => v >= total))].slice(0, 6);
   modal(efectivo ? `
       <h2>Cobro en efectivo · ${clp(total)}</h2>
-      <label class="field">Recibido <input type="number" inputmode="numeric" min="${total}" step="100" data-recibido placeholder="${total}"></label>
+      <label class="field">Recibido <input type="number" inputmode="numeric" min="${total}" step="1" data-recibido placeholder="${total}"></label>
       <div class="quick" style="margin:10px 0">${sugeridos.map(v => `<button class="btn" data-q="${v}">${clp(v)}</button>`).join('')}</div>
       <div class="change"><small>Vuelto</small><strong data-vuelto>$0</strong></div>
       <div class="grid2" style="margin-top:14px"><button class="btn" data-close>Cancelar</button><button class="btn green" data-ok>Confirmar venta</button></div>`
@@ -553,7 +570,7 @@ async function ajustesEvento(body) {
       <label class="field">Lugar <input name="lugar" maxlength="160" value="${esc(ev.lugar)}"></label>
       <label class="field">Dirección <input name="direccion" maxlength="200" value="${esc(ev.direccion)}"></label>
       <div class="grid2">
-        <label class="field">Precio entrada (CLP) <input name="precio" type="number" min="0" step="500" value="${esc(ev.precio)}"></label>
+        <label class="field">Precio entrada (CLP) <input name="precio" type="number" inputmode="numeric" min="0" step="1" value="${esc(ev.precio)}"></label>
         <label class="field">Cupo total <input name="cupo" type="number" min="0" value="${esc(ev.cupo)}"></label>
       </div>
       <label class="field">Máximo de entradas por compra <input name="max_por_compra" type="number" min="1" max="50" value="${esc(ev.max_por_compra)}"></label>
@@ -625,7 +642,7 @@ async function ajustesProductos(body) {
     modal(`<h2>${p.id ? 'Editar producto' : 'Nuevo producto'}</h2>
       <form class="stack" data-f>
         <label class="field">Nombre <input name="nombre" required maxlength="80" value="${esc(p.nombre)}"></label>
-        <div class="grid2"><label class="field">Precio (CLP) <input name="precio" type="number" min="1" step="100" required value="${esc(p.precio)}"></label>
+        <div class="grid2"><label class="field">Precio (CLP) <input name="precio" type="number" inputmode="numeric" min="1" step="1" required value="${esc(p.precio)}"></label>
         <label class="field">Orden <input name="orden" type="number" value="${esc(p.orden)}"></label></div>
         <label class="check"><input type="checkbox" name="activo" ${Number(p.activo) ? 'checked' : ''}> Visible en el casino</label>
         <div class="grid2"><button type="button" class="btn" data-close>Cancelar</button><button class="btn gold">Guardar</button></div>
@@ -645,7 +662,10 @@ async function ajustesProductos(body) {
 // ------------------------------------------------------------------ arranque
 const setOnline = () => { document.getElementById('offline').hidden = navigator.onLine; };
 addEventListener('online', setOnline); addEventListener('offline', setOnline); setOnline();
-document.addEventListener('visibilitychange', () => { if (document.hidden) stopScanner(); else if (S.tab === 'puerta' && S.usuario) go('puerta'); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (scanner?.stream) stopScanner(false); }
+  else if (S.tab === 'puerta' && S.usuario && !scanner) S.reanudarCamara?.();
+});
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
