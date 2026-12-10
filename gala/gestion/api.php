@@ -266,6 +266,115 @@ try {
             respond(['ok' => true, 'resumen' => resumen_puerta((int) evento_o_falla()['id'])]);
         }
 
+        case 'venta_puerta': {
+            $u = exigir(['validador']);
+            $evento = evento_o_falla();
+            $in = input();
+            $precio = (int) $evento['precio'];
+            if ($precio <= 0) {
+                fail('Define el precio de la entrada en Ajustes antes de vender en la puerta.');
+            }
+            $cantidad = (int) ($in['cantidad'] ?? 0);
+            if ($cantidad < 1 || $cantidad > 50) {
+                fail('Cantidad entre 1 y 50.');
+            }
+            $metodoPago = (string) ($in['metodo'] ?? '');
+            if (!in_array($metodoPago, ['efectivo', 'tarjeta'], true)) {
+                fail('Elige efectivo o tarjeta.');
+            }
+            $monto = $precio * $cantidad;
+            $recibido = null;
+            if ($metodoPago === 'efectivo' && isset($in['recibido']) && $in['recibido'] !== '' && $in['recibido'] !== null) {
+                $recibido = (int) $in['recibido'];
+                if ($recibido < $monto) {
+                    fail('El monto recibido es menor que el total.');
+                }
+            }
+            $nombre = texto($in, 'nombre', 120, false) ?? 'Venta en puerta';
+            $pdo = db();
+            $pdo->beginTransaction();
+            $ev = $pdo->prepare('SELECT * FROM gala_eventos WHERE id = :id FOR UPDATE');
+            $ev->execute(['id' => $evento['id']]);
+            $evento = $ev->fetch();
+            if ((int) $evento['cupo'] > 0 && $cantidad > gala_disponibles($evento) && empty($in['sobre_cupo'])) {
+                $pdo->rollBack();
+                respond(['ok' => false, 'error' => 'Supera el cupo disponible (' . gala_disponibles($evento) . ' libres).', 'confirmar_sobre_cupo' => true], 409);
+            }
+            $ahora = gala_ahora();
+            $orden = [
+                'evento_id' => $evento['id'],
+                'nombre' => $nombre,
+                'cantidad' => $cantidad,
+                'monto' => $monto,
+                'metodo_pago' => $metodoPago,
+                'recibido' => $recibido,
+                'token' => bin2hex(random_bytes(16)),
+                'creada_por' => $u['id'],
+                'paid_at' => $ahora,
+            ];
+            $pdo->prepare("INSERT INTO gala_ordenes (evento_id, nombre, cantidad, monto, estado, origen, metodo_pago, recibido, token, creada_por, paid_at)
+                VALUES (:evento_id, :nombre, :cantidad, :monto, 'paid', 'puerta', :metodo_pago, :recibido, :token, :creada_por, :paid_at)")->execute($orden);
+            $orden['id'] = (int) $pdo->lastInsertId();
+            gala_emitir_entradas($pdo, $orden);
+            // Ingreso directo: quien vende en la puerta deja pasar de inmediato.
+            $pdo->prepare("UPDATE gala_entradas SET estado = 'usada', usada_at = :a, usada_por = :u WHERE orden_id = :o")
+                ->execute(['a' => $ahora, 'u' => $u['id'], 'o' => $orden['id']]);
+            $pdo->commit();
+            respond([
+                'ok' => true,
+                'venta' => ['id' => $orden['id'], 'cantidad' => $cantidad, 'monto' => $monto, 'vuelto' => $recibido !== null ? $recibido - $monto : null],
+                'resumen' => resumen_puerta((int) $evento['id']),
+            ]);
+        }
+
+        case 'mis_ventas_puerta': {
+            $u = exigir(['validador']);
+            $evento = evento_o_falla();
+            $sql = "SELECT o.id, o.nombre, o.cantidad, o.monto, o.metodo_pago, o.recibido, o.estado, o.paid_at, u.nombre AS vendedor
+                FROM gala_ordenes o LEFT JOIN gala_usuarios u ON u.id = o.creada_por
+                WHERE o.evento_id = :e AND o.origen = 'puerta'";
+            $params = ['e' => $evento['id']];
+            if ($u['rol'] !== 'admin') {
+                $sql .= ' AND o.creada_por = :u';
+                $params['u'] = $u['id'];
+            }
+            $s = db()->prepare($sql . ' ORDER BY o.id DESC LIMIT 100');
+            $s->execute($params);
+            $items = $s->fetchAll();
+            $totales = ['efectivo' => ['n' => 0, 'entradas' => 0, 'total' => 0], 'tarjeta' => ['n' => 0, 'entradas' => 0, 'total' => 0]];
+            foreach ($items as $o) {
+                if ($o['estado'] === 'paid' && isset($totales[$o['metodo_pago']])) {
+                    $totales[$o['metodo_pago']]['n']++;
+                    $totales[$o['metodo_pago']]['entradas'] += (int) $o['cantidad'];
+                    $totales[$o['metodo_pago']]['total'] += (int) $o['monto'];
+                }
+            }
+            respond(['ok' => true, 'items' => $items, 'totales' => $totales, 'precio' => (int) $evento['precio']]);
+        }
+
+        case 'anular_venta_puerta': {
+            $u = exigir(['validador']);
+            $id = (int) (input()['id'] ?? 0);
+            $pdo = db();
+            $pdo->beginTransaction();
+            $s = $pdo->prepare("SELECT * FROM gala_ordenes WHERE id = :id AND origen = 'puerta' FOR UPDATE");
+            $s->execute(['id' => $id]);
+            $o = $s->fetch();
+            if (!$o || $o['estado'] !== 'paid') {
+                $pdo->rollBack();
+                fail('La venta no existe o ya está anulada.');
+            }
+            // Quien vende solo anula sus ventas de los últimos 15 minutos; el admin, cualquiera.
+            if ($u['rol'] !== 'admin' && ((int) $o['creada_por'] !== (int) $u['id'] || strtotime((string) $o['paid_at']) < time() - 900)) {
+                $pdo->rollBack();
+                fail('Solo puedes anular tus ventas de los últimos 15 minutos. Pide ayuda a un administrador.', 403);
+            }
+            $pdo->prepare("UPDATE gala_ordenes SET estado = 'cancelled' WHERE id = :id")->execute(['id' => $id]);
+            $pdo->prepare("UPDATE gala_entradas SET estado = 'anulada' WHERE orden_id = :id")->execute(['id' => $id]);
+            $pdo->commit();
+            respond(['ok' => true, 'resumen' => resumen_puerta((int) $o['evento_id'])]);
+        }
+
         // ---------------------------------------------------------------- casino
         case 'productos': {
             exigir(['cajero']);
@@ -368,6 +477,10 @@ try {
             $s = $pdo->prepare("SELECT origen, COUNT(*) ordenes, SUM(cantidad) entradas, SUM(monto) monto FROM gala_ordenes WHERE evento_id = :e AND estado = 'paid' GROUP BY origen");
             $s->execute(['e' => $e]);
             $ventasEntradas = $s->fetchAll();
+            $s = $pdo->prepare("SELECT metodo_pago AS metodo, COUNT(*) n, SUM(cantidad) entradas, SUM(monto) total FROM gala_ordenes
+                WHERE evento_id = :e AND estado = 'paid' AND origen = 'puerta' GROUP BY metodo_pago");
+            $s->execute(['e' => $e]);
+            $puertaPago = $s->fetchAll();
             $s = $pdo->prepare("SELECT metodo, COUNT(*) n, SUM(total) total FROM gala_ventas WHERE evento_id = :e AND anulada = 0 GROUP BY metodo");
             $s->execute(['e' => $e]);
             $casino = $s->fetchAll();
@@ -384,6 +497,7 @@ try {
                 'evento' => $evento,
                 'disponibles' => gala_disponibles($evento),
                 'puerta' => resumen_puerta($e),
+                'puerta_pago' => $puertaPago,
                 'entradas' => $ventasEntradas,
                 'casino' => $casino,
                 'por_cajero' => $porCajero,
@@ -426,7 +540,7 @@ try {
             $evento = evento_o_falla();
             $q = trim((string) ($_GET['q'] ?? ''));
             $estado = (string) ($_GET['estado'] ?? 'paid');
-            $sql = 'SELECT o.id, o.nombre, o.email, o.telefono, o.cantidad, o.monto, o.estado, o.origen, o.token, o.created_at, o.paid_at, o.email_enviado_at,
+            $sql = 'SELECT o.id, o.nombre, o.email, o.telefono, o.cantidad, o.monto, o.estado, o.origen, o.metodo_pago, o.token, o.created_at, o.paid_at, o.email_enviado_at,
                 (SELECT COUNT(*) FROM gala_entradas en WHERE en.orden_id = o.id AND en.estado = \'usada\') AS usadas
                 FROM gala_ordenes o WHERE o.evento_id = :e';
             $params = ['e' => $evento['id']];

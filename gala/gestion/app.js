@@ -253,12 +253,14 @@ function showResult(r) {
 function renderPuerta(view) {
   view.innerHTML = `
     <div class="card counter"><div><small>Ingresadas</small><br><strong data-in>–</strong></div><div style="text-align:right"><small>Entradas emitidas</small><br><strong data-em>–</strong></div></div>
+    <button class="btn gold block" data-vender style="margin-bottom:14px">🎟️ Vender entradas</button>
     <div class="scanner"><video muted></video><div class="frame" hidden></div><div class="start"><button class="btn gold big" data-cam>📷 Activar cámara</button></div></div>
     <div class="card stack">
       <form class="row" data-manual><input class="field grow" name="codigo" placeholder="Código (ej. MT7K3P9QAZ)" autocapitalize="characters" autocomplete="off"><button class="btn gold">Validar</button></form>
       <input class="field" data-buscar placeholder="Buscar por nombre o correo">
       <div data-res></div>
-    </div>`;
+    </div>
+    <div class="card" data-ventas></div>`;
   const setResumen = r => { if (!r) return; view.querySelector('[data-in]').textContent = r.ingresadas; view.querySelector('[data-em]').textContent = r.emitidas; };
   const validar = async codigo => {
     try {
@@ -271,6 +273,69 @@ function renderPuerta(view) {
   };
   api('resumen_puerta').then(r => setResumen(r.resumen)).catch(() => {});
   S.timers.push(setInterval(() => api('resumen_puerta').then(r => setResumen(r.resumen)).catch(() => {}), 20000));
+
+  let precio = 0;
+  const ventasBox = view.querySelector('[data-ventas]');
+  const cargarVentas = async () => {
+    try {
+      const d = await api('mis_ventas_puerta');
+      precio = d.precio;
+      const t = d.totales;
+      const reciente = o => Date.now() - new Date(String(o.paid_at).replace(' ', 'T')).getTime() < 15 * 60 * 1000;
+      ventasBox.innerHTML = `<h2>${S.usuario.rol === 'admin' ? 'Ventas en puerta' : 'Mis ventas en puerta'}</h2>
+        <div class="stats" style="margin-bottom:8px">
+          <div class="stat"><small>Efectivo (${t.efectivo.entradas} entradas)</small><strong>${clp(t.efectivo.total)}</strong></div>
+          <div class="stat"><small>Tarjeta (${t.tarjeta.entradas} entradas)</small><strong>${clp(t.tarjeta.total)}</strong></div>
+        </div>
+        ${d.items.length ? d.items.slice(0, 30).map(o => `<div class="list-item row">
+          <div class="grow"><strong>#${o.id} · ${o.cantidad} entrada${o.cantidad == 1 ? '' : 's'} · ${clp(o.monto)}</strong> <span class="tag">${o.metodo_pago}</span>${o.estado !== 'paid' ? ' <span class="tag bad">anulada</span>' : ''}<br>
+            <small>${hora(o.paid_at)}${o.nombre !== 'Venta en puerta' ? ' · ' + esc(o.nombre) : ''}${S.usuario.rol === 'admin' && o.vendedor ? ' · ' + esc(o.vendedor) : ''}</small></div>
+          ${o.estado === 'paid' && (reciente(o) || S.usuario.rol === 'admin') ? `<button class="btn small red" data-anular-venta="${o.id}">Anular</button>` : ''}
+        </div>`).join('') : '<div class="empty">Aún no hay ventas en la puerta</div>'}`;
+    } catch (e) { ventasBox.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  };
+  ventasBox.onclick = async e => {
+    const b = e.target.closest('[data-anular-venta]'); if (!b) return;
+    if (!confirm('¿Anular esta venta? Sus entradas quedarán anuladas y debes devolver el dinero.')) return;
+    try { const r = await api('anular_venta_puerta', { body: { id: Number(b.dataset.anularVenta) } }); setResumen(r.resumen); toast('Venta anulada'); cargarVentas(); }
+    catch (err) { toast(err.message, true); }
+  };
+  cargarVentas();
+
+  view.querySelector('[data-vender]').onclick = () => {
+    if (precio <= 0) { toast('Falta definir el precio de la entrada en Ajustes.', true); return; }
+    let n = 1;
+    modal(`<h2>Venta en puerta</h2>
+      <p class="muted" style="margin-top:0">Entrada general · ${clp(precio)} c/u. Al confirmar el pago, las entradas quedan ingresadas: no hay que escanear.</p>
+      <div class="cart-line"><div class="grow"><strong>Entradas</strong></div><button type="button" data-menos>−</button><strong data-n style="min-width:32px;text-align:center;font-size:1.3rem">1</strong><button type="button" data-mas>+</button></div>
+      <label class="field" style="margin-top:12px">Nombre (opcional) <input data-nombre maxlength="120" placeholder="Venta en puerta"></label>
+      <div class="total-bar"><span>Total</span><strong data-total>${clp(precio)}</strong></div>
+      <div class="grid2"><button class="btn green big" data-metodo="efectivo">💵 Efectivo</button><button class="btn gold big" data-metodo="tarjeta">💳 Tarjeta</button></div>
+      <button class="btn block" data-close style="margin-top:10px">Cancelar</button>`, (m, close) => {
+      const pintar = () => { m.querySelector('[data-n]').textContent = n; m.querySelector('[data-total]').textContent = clp(n * precio); };
+      m.querySelector('[data-menos]').onclick = () => { n = Math.max(1, n - 1); pintar(); };
+      m.querySelector('[data-mas]').onclick = () => { n = Math.min(50, n + 1); pintar(); };
+      m.querySelectorAll('[data-metodo]').forEach(b => b.onclick = () => {
+        const metodo = b.dataset.metodo, cantidad = n, nombre = m.querySelector('[data-nombre]').value.trim();
+        close();
+        const enviar = async (recibido, sobreCupo = false) => {
+          try {
+            const r = await api('venta_puerta', { body: { cantidad, metodo, recibido, nombre, sobre_cupo: sobreCupo } });
+            setResumen(r.resumen); cargarVentas();
+            showResult({ resultado: 'valida', nombre: nombre || null, codigo: 'Venta #' + r.venta.id,
+              mensaje: `${cantidad} entrada${cantidad === 1 ? '' : 's'} · ${clp(r.venta.monto)} · ingreso registrado${r.venta.vuelto ? ' · vuelto ' + clp(r.venta.vuelto) : ''}` });
+          } catch (err) {
+            if (err.data?.confirmar_sobre_cupo) {
+              if (confirm(err.message + ' ¿Vender igual?')) return enviar(recibido, true);
+              throw new Error('');
+            }
+            throw err;
+          }
+        };
+        cobrar(metodo, cantidad * precio, enviar);
+      });
+    });
+  };
 
   const box = view.querySelector('.scanner');
   const encender = async () => {
@@ -357,14 +422,20 @@ function renderCasino(view) {
       const id = Number(dec.dataset.dec), l = cart.get(id); if (!l) return;
       if (--l.cantidad <= 0) cart.delete(id); paint();
     } else if (pay) {
-      cobrar(pay.dataset.pay, total(), () => { cart.clear(); paint(); });
+      const metodo = pay.dataset.pay;
+      const items = [...cart.values()].map(l => ({ id: l.id, cantidad: l.cantidad }));
+      cobrar(metodo, total(), async recibido => {
+        const r = await api('venta', { body: { metodo, items, recibido } });
+        cart.clear(); paint();
+        toast(`Venta #${r.venta.id} registrada${r.venta.vuelto ? ' · vuelto ' + clp(r.venta.vuelto) : ''}`);
+      });
     }
   });
   load();
 }
 
-function cobrar(metodo, total, onDone) {
-  const items = [...cart.values()].map(l => ({ id: l.id, cantidad: l.cantidad }));
+// enviar(recibido) registra el cobro; si lanza un error, el modal sigue abierto.
+function cobrar(metodo, total, enviar) {
   const efectivo = metodo === 'efectivo';
   const sugeridos = [...new Set([total, Math.ceil(total / 1000) * 1000, Math.ceil(total / 5000) * 5000, Math.ceil(total / 10000) * 10000, 20000].filter(v => v >= total))].slice(0, 6);
   modal(efectivo ? `
@@ -391,10 +462,9 @@ function cobrar(metodo, total, onDone) {
       if (recibido !== null && recibido < total) { toast('El monto recibido es menor que el total.', true); return; }
       e.target.disabled = true;
       try {
-        const r = await api('venta', { body: { metodo, items, recibido } });
-        close(); onDone();
-        toast(`Venta #${r.venta.id} registrada${r.venta.vuelto ? ' · vuelto ' + clp(r.venta.vuelto) : ''}`);
-      } catch (err) { e.target.disabled = false; toast(err.message, true); }
+        await enviar(recibido);
+        close();
+      } catch (err) { e.target.disabled = false; if (err.message) toast(err.message, true); }
     };
   });
 }
@@ -434,11 +504,13 @@ function renderResumen(view) {
       const d = await api('dashboard');
       const ent = o => d.entradas.find(x => x.origen === o) || { entradas: 0, monto: 0, ordenes: 0 };
       const cas = m => d.casino.find(x => x.metodo === m) || { n: 0, total: 0 };
+      const pp = m => (d.puerta_pago || []).find(x => x.metodo === m) || { n: 0, total: 0 };
       const casTotal = Number(cas('efectivo').total) + Number(cas('tarjeta').total);
       view.innerHTML = `
         <div class="stats">
-          <div class="stat"><small>Entradas vendidas</small><strong>${ent('online').entradas}</strong><small>${ent('online').ordenes} compras · ${clp(ent('online').monto)}</small></div>
+          <div class="stat"><small>Entradas vendidas</small><strong>${ent('online').entradas}</strong><small>online · ${ent('online').ordenes} compras · ${clp(ent('online').monto)}</small></div>
           <div class="stat"><small>Cortesías</small><strong>${ent('cortesia').entradas}</strong><small>${ent('cortesia').ordenes} órdenes</small></div>
+          <div class="stat"><small>Vendidas en puerta</small><strong>${ent('puerta').entradas}</strong><small>${clp(ent('puerta').monto)} · efectivo ${clp(pp('efectivo').total)} · tarjeta ${clp(pp('tarjeta').total)}</small></div>
           <div class="stat"><small>Disponibles</small><strong>${d.disponibles}</strong><small>de ${d.evento.cupo} · venta ${Number(d.evento.venta_abierta) ? 'abierta' : 'cerrada'}</small></div>
           <div class="stat"><small>Ingresadas</small><strong>${d.puerta.ingresadas}</strong><small>de ${d.puerta.emitidas} emitidas</small></div>
           <div class="stat"><small>Casino efectivo</small><strong>${clp(cas('efectivo').total)}</strong><small>${cas('efectivo').n} ventas</small></div>
@@ -475,7 +547,7 @@ function renderOrdenes(view) {
       urlBase = d.url_entradas;
       list.innerHTML = d.items.length ? d.items.map(o => `
         <div class="list-item">
-          <div class="row"><div class="grow"><strong>${esc(o.nombre)}</strong> ${o.origen === 'cortesia' ? '<span class="tag warn">cortesía</span>' : ''}<br>
+          <div class="row"><div class="grow"><strong>${esc(o.nombre)}</strong> ${o.origen === 'cortesia' ? '<span class="tag warn">cortesía</span>' : ''}${o.origen === 'puerta' ? `<span class="tag">puerta · ${esc(o.metodo_pago || '')}</span>` : ''}<br>
             <small>${esc(o.email || '')}${o.telefono ? ' · ' + esc(o.telefono) : ''}</small><br>
             <small>${o.cantidad} entrada${o.cantidad == 1 ? '' : 's'} · ${clp(o.monto)} · ${fecha(o.paid_at || o.created_at)}${Number(o.usadas) ? ` · <span class="tag ok">${o.usadas} ingresó</span>` : ''}${o.email && o.estado === 'paid' ? (o.email_enviado_at ? ' · <span class="tag ok">correo enviado</span>' : ' · <span class="tag warn">correo pendiente</span>') : ''}</small></div></div>
           ${o.estado === 'paid' ? `<div class="row" style="margin-top:8px;flex-wrap:wrap">

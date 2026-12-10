@@ -1,7 +1,7 @@
 // Service worker de la gestión: guarda la interfaz para abrir rápido.
 // Nunca guarda respuestas de la API: los datos siempre vienen del servidor.
-const CACHE = 'gala-gestion-v4';
-const SHELL = ['./', './index.html', './app.css?v=4', './app.js?v=4', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const CACHE = 'gala-gestion-v5';
+const SHELL = ['./', './index.html', './app.css?v=4', './app.js?v=5', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
